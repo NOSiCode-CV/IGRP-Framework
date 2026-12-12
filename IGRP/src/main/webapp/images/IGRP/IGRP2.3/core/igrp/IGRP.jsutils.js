@@ -51,7 +51,8 @@ String.prototype.igrpDateFormat = function(){
 };
 
 String.prototype.igrpIsDate = function(){
-	return eval(/^(0?[1-9]|[1-2][0-9]|3[01])[-](0?[1-9]|1[0-2])[-][1-9]\d{3}$/).test(this.trim());
+	// formato estrito DD-MM-YYYY (dia e mês com dois dígitos): "1-10-2025" é inválido
+	return /^(0[1-9]|[1-2][0-9]|3[01])-(0[1-9]|1[0-2])-[1-9]\d{3}$/.test(this.trim());
 }
 
 String.prototype.igrpValideteDissextoDate = function(){
@@ -97,7 +98,7 @@ String.prototype.igrpValidateDateFormat = function(){
 			if(date.indexOf('/') !== -1){
 				date = v.split('/');
 
-				valid = date[0].igrpIsDate() && date[1].igrpIsDate();
+				valid = date.length === 2 && date[0].igrpIsDate() && date[1].igrpIsDate(); // from e to têm de ser ambas válidas
 
 				if(valid)
 					valid = date[0].igrpValideteDissextoDate() && date[1].igrpValideteDissextoDate();
@@ -106,7 +107,7 @@ String.prototype.igrpValidateDateFormat = function(){
 				valid = v.igrpIsDate();
 
 				if(valid)
-					v.igrpValideteDissextoDate();
+					valid = v.igrpValideteDissextoDate();
 			}
 		}
 		
