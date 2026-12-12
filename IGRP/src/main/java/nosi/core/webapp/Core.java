@@ -4096,8 +4096,8 @@ public final class Core {
 	 * <pre>
 	 * IGRPDateFromTo dateFromTo = Core.dateFromTo("02-06-2021 / 30-06-2021");
 	 *
-	 * {@link Optional}<{@link LocalDateTime}> from = dateFromTo.from();
-	 * {@link Optional}<{@link LocalDateTime}> to = dateFromTo.to();
+	 * {@link Optional}&lt;{@link LocalDateTime}&gt; from = dateFromTo.from();
+	 * {@link Optional}&lt;{@link LocalDateTime}&gt; to = dateFromTo.to();
 	 *
 	 * if(from.isPresent()) 
 	 *	{@link LocalDateTime} from = from.get();

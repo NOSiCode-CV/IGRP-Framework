@@ -730,7 +730,7 @@ public abstract class Model { // IGRP super model
 	 * If the {@code fieldsToSkip} is {@code null} or {@code empty}, then is assumed that all validations are to be executed.
 	 *
 	 * @param fieldsToSkip fields that should be skipped from validation
-	 * @return Returns <a list of constraint violated, otherwise returns an empty list if none
+	 * @return a list of constraints violated, otherwise returns an empty list if none
 	 */
 	public List<String> getConstraintViolations(List<nosi.core.gui.fields.Field> fieldsToSkip) {
 		return getConstraintViolations(fieldsToSkip, true);
@@ -743,7 +743,7 @@ public abstract class Model { // IGRP super model
 	 *
 	 * @param fieldsToSkip fields that should be skipped from validation
 	 * @param  appendFieldTagToMessage if the tag should be appended to the message
-	 * @return Returns <a list of constraint violated, otherwise returns an empty list if none
+	 * @return a list of constraints violated, otherwise returns an empty list if none
 	 */
 
 	public List<String> getConstraintViolations(List<nosi.core.gui.fields.Field> fieldsToSkip, boolean appendFieldTagToMessage) {

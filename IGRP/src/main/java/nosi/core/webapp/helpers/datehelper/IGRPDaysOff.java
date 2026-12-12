@@ -59,7 +59,6 @@ public final class IGRPDaysOff {
 	 * Include a list of date objects corresponding of the {@link Month} provided as
 	 * parameter, since the start to the end of the month, for the current year.
 	 * 
-	 * @param <T>
 	 * @param month the month
 	 * @return this, for chaining, not null
 	 */
@@ -72,8 +71,7 @@ public final class IGRPDaysOff {
 	 * Include a list of date objects corresponding of the {@link YearMonth}
 	 * provided as parameter.
 	 * 
-	 * @param <T>
-	 * @param month the yearMonth
+	 * @param yearMonth the year and month
 	 * @return this, for chaining, not null
 	 */
 	public IGRPDaysOff from(YearMonth yearMonth) {
