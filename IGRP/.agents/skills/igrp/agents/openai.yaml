@@ -1,0 +1,4 @@
+interface:
+  display_name: "IGRP Web framework"
+  short_description: "How IGRP pages, main.xml and public-page reCAPTCHA work"
+  default_prompt: "Use $igrp when working on an IGRP project: generated pages, main.xml settings or reCAPTCHA on public pages."
