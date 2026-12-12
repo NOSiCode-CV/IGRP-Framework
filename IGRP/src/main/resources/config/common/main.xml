@@ -63,6 +63,23 @@
 	
 	
 	
+	<!-- Public pages: reCAPTCHA v3 (score based), signed page value and POST limit (PublicPostGuard).
+	     Nothing changes while these stay commented. Uncomment and fill in per server, then restart.
+	     site_key / secret_key: from the reCAPTCHA admin console (or Google Cloud: legacy secret key).
+	       The key must list every host the app is opened from (localhost, eservices.inps.cv ...).
+	       Never commit the real secret; prefer env vars IGRP_RECAPTCHA_* with IGRP_ENV_VARIABLE_SCAN=true.
+	     min_score: 0.0 to 1.0, default 0.5 (lower it if real visitors are refused).
+	     enforce: false (default) only checks tokens that are sent; true refuses POSTs with no valid
+	       page value, no verified session or over the limit. Test custom public layouts first.
+	     max_posts_per_minute: per visitor session, default 30, 0 = no limit (only with enforce=true).
+	     igrp.secret.key: signs the page value; same value on every node, or values break on restart. -->
+	<!-- <entry key="igrp.recaptcha.enforce">false</entry> -->
+	<!-- <entry key="igrp.recaptcha.site_key">6Le4FBkaAAAAAD-mFUvQjntM75J6_b1SyrxAXAPk</entry> -->
+	<!-- <entry key="igrp.recaptcha.secret_key">6Le4FBkaAAAAAPkh7IsPExeSEvIpfBGWbfOhJSOn</entry> -->
+	<!-- <entry key="igrp.recaptcha.min_score">0.5</entry> -->
+	<!-- <entry key="igrp.recaptcha.max_posts_per_minute">30</entry> -->
+	<!-- <entry key="igrp.secret.key">change-me-long-random-value</entry> -->
+	
 	<!-- Standalone config -->	
 	<entry key="igrp.mode.standalone.enabled">false</entry>
 	<entry key="igrp.embedded.server.servlet.context-path">/IGRP</entry>

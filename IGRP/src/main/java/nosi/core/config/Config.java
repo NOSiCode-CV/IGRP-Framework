@@ -477,6 +477,15 @@ public class Config {
         String linkHome = headerConfig.getLinkHome();
         XMLWritter xml = new XMLWritter();
         xml.setElement("ispublic", Core.getCurrentUser()!=null?0:1); // Page used without a user with login
+        if (Core.getCurrentUser() == null) {
+            // anonymous visitor: signed page value sent back with every POST (checked by PublicPostGuard)
+            xml.setElement("pagetoken", nosi.core.webapp.security.PublicPostGuard.newPageToken());
+            if (nosi.core.webapp.security.Recaptcha.isEnabled()) {
+                xml.setElement("recaptchakey", nosi.core.webapp.security.Recaptcha.siteKey()); // public site key only; the secret stays on the server
+                final javax.servlet.http.HttpServletRequest request = Igrp.getInstance().getRequest();
+                xml.setElement("recaptchareuse", nosi.core.webapp.security.PublicPostGuard.reuseSeconds(request != null ? request.getSession(false) : null));
+            }
+        }
         
         xml.setElement("template", app.getTemplate());
         xml.setElement("title", Core.getSwitchNotNullValue(title, headerConfig.getTitle()));

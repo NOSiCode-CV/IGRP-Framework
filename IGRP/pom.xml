@@ -857,7 +857,21 @@
 			</plugins>
 			
 		</pluginManagement>
-		
+
 	</build>
-	
+
+	<profiles>
+		<!-- On JDK 9+ compile against the Java 8 API (removes the
+		     "bootstrap class path not set in conjunction with -source 8" warning). -->
+		<profile>
+			<id>java8-release-on-newer-jdk</id>
+			<activation>
+				<jdk>[9,)</jdk>
+			</activation>
+			<properties>
+				<maven.compiler.release>8</maven.compiler.release>
+			</properties>
+		</profile>
+	</profiles>
+
 </project>

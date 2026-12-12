@@ -10,6 +10,9 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import org.json.JSONArray;
 
+import nosi.core.exception.ForbiddenHttpException;
+import nosi.core.exception.HttpException;
+import nosi.core.webapp.security.PublicPostGuard;
 import nosi.core.webapp.security.SecurtyCallPage;
 import nosi.webapps.igrp.pages.login.LoginController;
 /**
@@ -127,9 +130,22 @@ public class User implements Component{
 	public void init(HttpServletRequest request) {
 		String aux = request.getParameter("r") != null ? request.getParameter("r") : LOGIN_ROUTE; 
 		boolean isLoginPage = aux.equals(LOGIN_ROUTE);
-		if(SecurtyCallPage.isPublic(aux) && !isLoginPage ) { 
-			this.checkSessionContext();
-			return; 
+		if(SecurtyCallPage.isPublic(aux) && !isLoginPage ) {
+			// anonymous visitor on a public page: signed page value, reCAPTCHA / verified session and limit
+			if(!this.checkSessionContext()) {
+				switch (PublicPostGuard.check(request)) {
+					case ALLOW:
+						break;
+					case RECAPTCHA_REQUIRED:
+						Igrp.getInstance().getResponse().setHeader(PublicPostGuard.RECAPTCHA_REQUIRED_HEADER, "required");
+						throw new ForbiddenHttpException("reCAPTCHA required");
+					case TOO_MANY_REQUESTS:
+						throw new HttpException(429, "Too many requests");
+					default:
+						throw new ForbiddenHttpException("Request refused");
+				}
+			}
+			return;
 		}
 		if(!this.checkSessionContext() && !isLoginPage ){
 			try {

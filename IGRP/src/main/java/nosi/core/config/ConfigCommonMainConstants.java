@@ -67,7 +67,14 @@ public enum ConfigCommonMainConstants {
 	
    IGRP_LOGIN_TEMPLATE("igrp.login.template"),
 	
-   IGRP_SECRET_KEY("igrp.secret.key");
+   IGRP_SECRET_KEY("igrp.secret.key"),
+
+   // Google reCAPTCHA v3 for public pages (off when site_key or secret_key is empty)
+   IGRP_RECAPTCHA_SITE_KEY("igrp.recaptcha.site_key"),
+   IGRP_RECAPTCHA_SECRET_KEY("igrp.recaptcha.secret_key"),
+   IGRP_RECAPTCHA_MIN_SCORE("igrp.recaptcha.min_score"),
+   IGRP_RECAPTCHA_ENFORCE("igrp.recaptcha.enforce"),
+   IGRP_RECAPTCHA_MAX_POSTS_PER_MINUTE("igrp.recaptcha.max_posts_per_minute");
 	
 	private final String value; 
 	

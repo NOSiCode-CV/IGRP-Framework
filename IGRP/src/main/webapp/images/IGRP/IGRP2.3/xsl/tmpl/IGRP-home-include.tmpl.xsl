@@ -97,9 +97,10 @@
    		var path        = '<xsl:value-of select="$path"/>';
    		var ispublic    = '<xsl:value-of select="$ispublic"/>';
       	var rekey       = '<xsl:value-of select="$recaptchakey"/>'; 
-      	var secretrekey = '<xsl:value-of select="$secretrecaptchakey"/>'; 
+      	var igrpPageToken = '<xsl:value-of select="$igrppagetoken"/>';
+      	var igrpRecaptchaReuse = '<xsl:value-of select="$recaptchareuse"/>';
 	</script>
-	  <xsl:if test="$ispublic = 1">
+	  <xsl:if test="$ispublic = 1 and $recaptchakey != ''">
       	<!-- reCAPTCHA -->
       	<script src="https://www.google.com/recaptcha/api.js?render={$recaptchakey}"></script>
    	 </xsl:if>
