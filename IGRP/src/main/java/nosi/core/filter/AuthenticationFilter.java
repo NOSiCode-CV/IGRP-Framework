@@ -8,6 +8,7 @@ import nosi.core.authentication.AuthenticationManager;
 import nosi.core.authentication.OAuth2OpenIdAuthenticationManager;
 import nosi.core.webapp.ApplicationManager;
 import nosi.core.webapp.Core;
+import nosi.core.webapp.security.PublicPostGuard;
 
 import java.io.IOException;
 import java.util.Map;
@@ -55,6 +56,8 @@ public class AuthenticationFilter implements Filter {
 						httpServletResponse.sendRedirect(ApplicationManager.buildPublicTargetLink(httpServletRequest));
 						return;
 					}
+					if (!passesRecaptcha(httpServletRequest, httpServletResponse))
+						return;
 					chain.doFilter(request, response);
 				} else {
 					final String code = httpServletRequest.getParameter("code");
@@ -85,5 +88,23 @@ public class AuthenticationFilter implements Filter {
 //			e.printStackTrace();
 //			httpServletResponse.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Internal server error occurred.");
 //		}
+	}
+
+	/** Public pages, anonymous visitor: signed page value, reCAPTCHA / verified session and limit (see PublicPostGuard). */
+	private static boolean passesRecaptcha(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		switch (PublicPostGuard.check(request)) {
+			case ALLOW:
+				return true;
+			case RECAPTCHA_REQUIRED:
+				response.setHeader(PublicPostGuard.RECAPTCHA_REQUIRED_HEADER, "required");
+				response.sendError(HttpServletResponse.SC_FORBIDDEN, "reCAPTCHA required");
+				return false;
+			case TOO_MANY_REQUESTS:
+				response.sendError(429, "Too many requests");
+				return false;
+			default:
+				response.sendError(HttpServletResponse.SC_FORBIDDEN, "Request refused");
+				return false;
+		}
 	}
 }

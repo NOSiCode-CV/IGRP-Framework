@@ -65,27 +65,13 @@
 
 
   <!-- recaptcha -->
-  <xsl:variable name="recaptchakey">
-      <xsl:choose>
-        <xsl:when test="rows/recaptchakey != ''">
-          <xsl:value-of select="rows/recaptchakey"/>
-        </xsl:when>
-        <xsl:otherwise>
-          <xsl:value-of select="'6Le4FBkaAAAAAD-mFUvQjntM75J6_b1SyrxAXAPk'"/>
-        </xsl:otherwise>
-      </xsl:choose>
-  </xsl:variable>
-
-  <xsl:variable name="secretrecaptchakey">
-      <xsl:choose>
-        <xsl:when test="rows/secretrecaptchakey != ''">
-          <xsl:value-of select="rows/secretrecaptchakey"/>
-        </xsl:when>
-        <xsl:otherwise>
-          <xsl:value-of select="'6Le4FBkaAAAAAPkh7IsPExeSEvIpfBGWbfOhJSOn'"/>
-        </xsl:otherwise>
-      </xsl:choose>
-  </xsl:variable>
+  <!-- site key comes from the server config (igrp.recaptcha.site_key); empty = reCAPTCHA off -->
+  <xsl:variable name="recaptchakey" select="rows/recaptchakey"/>
+  <!-- deprecated: the secret is never sent to the page any more; kept empty for old templates -->
+  <xsl:variable name="secretrecaptchakey" select="''"/>
+  <!-- signed value for public POSTs and how long a verified session may be reused (seconds) -->
+  <xsl:variable name="igrppagetoken" select="rows/pagetoken"/>
+  <xsl:variable name="recaptchareuse" select="rows/recaptchareuse"/>
   <!-- /recaptcha -->
 
 

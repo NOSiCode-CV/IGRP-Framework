@@ -27,7 +27,7 @@ public class Config {
     private static final String SEPARATOR_FOR_HTTP = "/";
     private static final String SEPARATOR_FOR_FILESYSTEM = File.separator;
     public static final String BASE_PATH_CONFIGURATION = "config";
-    public static final String VERSION = "2.1.1.261208";
+    public static final String VERSION = "2.1.1.261214";
     public static final String DEFAULT_V_PAGE = "2.3";
     private static final Properties configs = new Properties();
 
@@ -442,6 +442,15 @@ public class Config {
         String linkHome = headerConfig.getLinkHome();
         XMLWritter xml = new XMLWritter();
         xml.setElement("ispublic", Core.getCurrentUser()!=null?0:1); // Page used without a user with login
+        if (Core.getCurrentUser() == null) {
+            // anonymous visitor: signed page value sent back with every POST (checked by PublicPostGuard)
+            xml.setElement("pagetoken", nosi.core.webapp.security.PublicPostGuard.newPageToken());
+            if (nosi.core.webapp.security.Recaptcha.isEnabled()) {
+                xml.setElement("recaptchakey", nosi.core.webapp.security.Recaptcha.siteKey()); // public site key only; the secret stays on the server
+                final jakarta.servlet.http.HttpServletRequest request = Igrp.getInstance().getRequest();
+                xml.setElement("recaptchareuse", nosi.core.webapp.security.PublicPostGuard.reuseSeconds(request != null ? request.getSession(false) : null));
+            }
+        }
 
         xml.setElement("template", app.getTemplate(page != null ? page.getVersion() : Config.DEFAULT_V_PAGE));
         xml.setElement("title", Core.getSwitchNotNullValue(title, headerConfig.getTitle()));

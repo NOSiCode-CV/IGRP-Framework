@@ -1507,68 +1507,27 @@ let mWindow = null,
 
 				_this 	     	 = $(this);
 
-				if(objTarget?.type === 'submit' && $.IGRP.info.isPublic && grecaptcha){
+				// reCAPTCHA and the signed page value are added to every POST by IGRPPublicGuard (end of this file)
 
-					grecaptcha.ready(function() {
+				ev.execute('target-click',{
+					target  : target,
+					url: url,
+					clicked : _this,
+					validate : validate
+				});
 
-						grecaptcha.execute(rekey, {action: target}).then(function(token) {
-							// Add your logic to submit to your backend server here.
+				$.IGRP.store.set({
+					name : 'target-clicked',
+					value: target
+				});
 
-							$.IGRP.utils.createHidden({
-								name  : 'recaptcha-token',
-								value : token,
-								class : 'submittable'
-							});
-
-							$.IGRP.utils.createHidden({
-								name  : 'recaptcha-secret-key',
-								value : secretrekey,
-								class : 'submittable'
-							});
-
-							ev.execute('target-click',{
-								target  : target,
-								url     : url,
-								clicked : _this
-							});
-
-							$.IGRP.store.set({
-								name : 'target-clicked',
-								value: target
-							});
-
-							return targetAction({
-								url      : url,
-								target   : target,
-								clicked  : _this,
-								validate : validate
-							});
-
-						});
-					});
-
-				}else{
-
-					ev.execute('target-click',{
-						target  : target,
-						url: url,
-						clicked : _this,
-						validate : validate
-					});
-
-					$.IGRP.store.set({
-						name : 'target-clicked',
-						value: target
-					});
-
-					return targetAction({
-						url      : url,
-						target   : target,
-						clicked  : _this,
-						event 	 : e,
-						validate : validate
-					});
-				}
+				return targetAction({
+					url      : url,
+					target   : target,
+					clicked  : _this,
+					event 	 : e,
+					validate : validate
+				});
 			});
 
 
@@ -1637,3 +1596,180 @@ let mWindow = null,
 	}
 })($);
 
+/*
+ * Public pages (anonymous visitor): every POST to this site carries the signed page value, and a
+ * reCAPTCHA token when the server needs one. The server (PublicPostGuard) then keeps the visitor's
+ * session verified for a while, so Google is asked about once per visit, not once per request.
+ * Covers jQuery/plain XMLHttpRequest calls and normal form posts.
+ */
+(function(){
+	if (window.IGRPPublicGuard || typeof XMLHttpRequest === 'undefined' || typeof HTMLFormElement === 'undefined')
+		return;
+
+	const isPublicPage = function(){ return typeof ispublic !== 'undefined' && String(ispublic) === '1'; };
+	const pageToken    = function(){ return typeof igrpPageToken !== 'undefined' && igrpPageToken ? String(igrpPageToken) : ''; };
+	const siteKey      = function(){ return typeof rekey !== 'undefined' && rekey ? String(rekey) : ''; };
+	const reuseMs      = function(){
+		return (parseInt(typeof igrpRecaptchaReuse !== 'undefined' ? igrpRecaptchaReuse : '0', 10) || 0) * 1000;
+	};
+
+	const notifyFailure = function(err){
+		console.error('[IGRP] reCAPTCHA execute failed', err);
+		if (window.$ && $.IGRP && $.IGRP.notify)
+			$.IGRP.notify({
+				message : 'Não foi possível validar o reCAPTCHA. Tente novamente mais tarde ou contacte o administrador do sistema.',
+				type    : 'danger'
+			});
+	};
+
+	const guard = {
+		verifiedAt  : 0,
+		lastContact : Date.now(),
+
+		applies : function(url){
+			if (!isPublicPage() || (!pageToken() && !siteKey()))
+				return false;
+			try {
+				return new URL(url || window.location.href, window.location.href).origin === window.location.origin;
+			} catch (e) {
+				return false;
+			}
+		},
+
+		// a token is needed the first time, and again once the session may have expired on the server
+		needsToken : function(){
+			return !!siteKey() && typeof grecaptcha !== 'undefined'
+				&& (!guard.verifiedAt || Date.now() - guard.lastContact > reuseMs());
+		},
+
+		// cb(token), or cb(null) when no token is needed or reCAPTCHA failed (the server decides then)
+		getToken : function(action, cb){
+			if (!guard.needsToken())
+				return cb(null);
+			// cb runs exactly once; a key Google rejects makes execute() throw instead of rejecting,
+			// and a blocked or slow api.js may never call ready(), so never let the request wait forever
+			let done = false;
+			const finish = function(token, err){
+				if (done)
+					return;
+				done = true;
+				clearTimeout(timer);
+				if (token)
+					guard.verifiedAt = guard.lastContact = Date.now(); // reset below if the server refuses it
+				else
+					notifyFailure(err);
+				cb(token || null);
+			};
+			const timer = setTimeout(function(){ finish(null, new Error('reCAPTCHA timeout')); }, 10000);
+			try {
+				grecaptcha.ready(function(){
+					try {
+						grecaptcha.execute(siteKey(), { action : String(action || 'post').replace(/[^A-Za-z_\/]/g, '_') })
+							.then(function(token){ finish(token); }, function(err){ finish(null, err); });
+					} catch (err) {
+						finish(null, err);
+					}
+				});
+			} catch (err) {
+				finish(null, err);
+			}
+		},
+
+		answered : function(status, recaptchaRequired){
+			if (recaptchaRequired)
+				guard.verifiedAt = 0;
+			else if (status > 0 && status < 400)
+				guard.lastContact = Date.now();
+		}
+	};
+	window.IGRPPublicGuard = guard;
+
+	/* XMLHttpRequest (jQuery ajax and plain XHR) */
+	const xhrProto = XMLHttpRequest.prototype,
+		xhrOpen    = xhrProto.open,
+		xhrSend    = xhrProto.send,
+		xhrAbort   = xhrProto.abort;
+
+	xhrProto.open = function(method, url, async){
+		this._igrpGuard = { post : String(method).toUpperCase() === 'POST', url : url, async : async !== false };
+		return xhrOpen.apply(this, arguments);
+	};
+
+	xhrProto.abort = function(){
+		if (this._igrpGuard)
+			this._igrpGuard.aborted = true;
+		return xhrAbort.apply(this, arguments);
+	};
+
+	xhrProto.send = function(){
+		const xhr = this, info = xhr._igrpGuard, args = arguments;
+		if (!info || !info.post || !guard.applies(info.url))
+			return xhrSend.apply(xhr, args);
+
+		if (pageToken())
+			xhr.setRequestHeader('X-IGRP-Page-Token', pageToken());
+		xhr.addEventListener('loadend', function(){
+			guard.answered(xhr.status, xhr.status === 403 && xhr.getResponseHeader('X-IGRP-Recaptcha') === 'required');
+		});
+
+		if (!info.async || !guard.needsToken())
+			return xhrSend.apply(xhr, args);
+
+		// wait for the token, then send (callers already attached their handlers)
+		guard.getToken('remote', function(token){
+			if (info.aborted)
+				return;
+			if (token)
+				xhr.setRequestHeader('X-IGRP-Recaptcha-Token', token);
+			xhrSend.apply(xhr, args);
+		});
+	};
+
+	/* normal form posts: form.submit() from scripts and submits from the user */
+	const setHidden = function(form, name, value){
+		let input = form.querySelector('input[name="' + name + '"]');
+		if (!input) {
+			input = document.createElement('input');
+			input.type = 'hidden';
+			input.name = name;
+			form.insertBefore(input, form.firstChild);
+		}
+		input.value = value;
+		input.classList.add('submittable');
+	};
+
+	const isGuardedForm = function(form){
+		return form && String(form.method).toUpperCase() === 'POST' && guard.applies(form.getAttribute('action') || window.location.href);
+	};
+
+	// done() is called right away when no reCAPTCHA token is needed
+	const prepareForm = function(form, done){
+		if (pageToken())
+			setHidden(form, 'igrp-page-token', pageToken());
+		if (!guard.needsToken())
+			return done();
+		guard.getToken('submit', function(token){
+			if (token)
+				setHidden(form, 'recaptcha-token', token);
+			done();
+		});
+	};
+
+	const formSubmit = HTMLFormElement.prototype.submit;
+	HTMLFormElement.prototype.submit = function(){
+		const form = this;
+		if (!isGuardedForm(form))
+			return formSubmit.apply(form, arguments);
+		prepareForm(form, function(){ formSubmit.call(form); });
+	};
+
+	document.addEventListener('submit', function(e){
+		const form = e.target;
+		if (e.defaultPrevented || !isGuardedForm(form))
+			return;
+		if (!guard.needsToken())
+			return prepareForm(form, function(){});
+		e.preventDefault();
+		prepareForm(form, function(){ formSubmit.call(form); });
+	});
+})();

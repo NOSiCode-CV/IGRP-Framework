@@ -76,6 +76,13 @@ public enum ConfigCommonMainConstants {
 
     IGRP_SECRET_KEY("igrp.secret.key", System.getenv("IGRP_SECRET_KEY")),
 
+    // Google reCAPTCHA v3 for public pages (off when site_key or secret_key is empty)
+    IGRP_RECAPTCHA_SITE_KEY("igrp.recaptcha.site_key", System.getenv("IGRP_RECAPTCHA_SITE_KEY")),
+    IGRP_RECAPTCHA_SECRET_KEY("igrp.recaptcha.secret_key", System.getenv("IGRP_RECAPTCHA_SECRET_KEY")),
+    IGRP_RECAPTCHA_MIN_SCORE("igrp.recaptcha.min_score", System.getenv("IGRP_RECAPTCHA_MIN_SCORE")),
+    IGRP_RECAPTCHA_ENFORCE("igrp.recaptcha.enforce", System.getenv("IGRP_RECAPTCHA_ENFORCE")),
+    IGRP_RECAPTCHA_MAX_POSTS_PER_MINUTE("igrp.recaptcha.max_posts_per_minute", System.getenv("IGRP_RECAPTCHA_MAX_POSTS_PER_MINUTE")),
+
     IGRP_SHOW_CONFIGURATION("IGRP_SHOW_CONFIGURATION", System.getenv("IGRP_SHOW_CONFIGURATION"));
 
     private final String value;

@@ -87,7 +87,14 @@
 
 			$.validator.addMethod("datefield", function(value, element) {
 		
-				return this.optional(element) || value.igrpValidateDateFormat();
+				if(this.optional(element))
+					return true;
+
+				// campo com intervalo (from/to): têm de vir as duas datas, ambas válidas
+				if($(element).data("range") === true && value.indexOf("/") === -1)
+					return false;
+
+				return value.igrpValidateDateFormat();
 			});
 		};
 
