@@ -15,6 +15,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -41,7 +44,28 @@ public final class Recaptcha {
 
 	private static final String VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 	private static final int TIMEOUT_MS = 5000;
+	/** After Google says the monthly quota is used up (HTTP 429), do not ask again for this long. */
+	static final long QUOTA_PAUSE_MS = 10L * 60 * 1000;
+	/** After any other failure to get an answer (timeout, network, HTTP 5xx), do not ask again for this long. */
+	static final long OUTAGE_PAUSE_MS = 60L * 1000;
+	/** siteverify error codes that are about the visitor's token; any other error code is a problem on our side or Google's. */
+	private static final Set<String> TOKEN_ERROR_CODES = new HashSet<>(Arrays.asList(
+			"missing-input-response", "invalid-input-response", "timeout-or-duplicate", "browser-error"));
 	private static final Logger LOG = Logger.getLogger(Recaptcha.class.getName());
+
+	/** Until when (epoch ms) Google is not asked because it could not answer; 0 = ask. */
+	private static volatile long pausedUntil;
+
+	/**
+	 * The outcome of checking a token.
+	 * <ul>
+	 *   <li>{@link #PASSED}: Google accepted the token and the score is high enough.</li>
+	 *   <li>{@link #FAILED}: Google answered and rejected it (bad, old or reused token, or low score).</li>
+	 *   <li>{@link #UNAVAILABLE}: no verdict: quota used up, Google unreachable, or a server-side key problem.
+	 *   The visitor is not blocked for this; the request is treated as if reCAPTCHA were off.</li>
+	 * </ul>
+	 */
+	public enum Verdict { PASSED, FAILED, UNAVAILABLE }
 
 	private Recaptcha() {
 	}
@@ -86,14 +110,30 @@ public final class Recaptcha {
 
 	/**
 	 * For application code that must only run after a human check (e.g. a public "save" action):
-	 * true when reCAPTCHA is off, or when this request carried a token Google accepted or came from a verified session.
+	 * true when reCAPTCHA is off, when this request carried a token Google accepted or came from a verified session,
+	 * or when Google could not give a verdict ({@link Verdict#UNAVAILABLE}).
 	 */
 	public static boolean isRequestValid(HttpServletRequest request) {
 		return !isEnabled() || Boolean.TRUE.equals(request.getAttribute(VALID_ATTRIBUTE));
 	}
 
-	/** Asks Google whether the token is valid, then applies {@link #evaluate}. */
-	public static boolean verify(String token, String remoteIp) {
+	/**
+	 * Asks Google whether the token is valid, then applies {@link #evaluate}.
+	 * When Google cannot answer, returns {@link Verdict#UNAVAILABLE} and stops asking for a while
+	 * ({@link #QUOTA_PAUSE_MS} after HTTP 429, {@link #OUTAGE_PAUSE_MS} otherwise), so visitors do not wait on timeouts
+	 * and an exhausted quota is not hit again on every request.
+	 */
+	public static Verdict verify(String token, String remoteIp) {
+		final long now = System.currentTimeMillis();
+		if (now < pausedUntil)
+			return Verdict.UNAVAILABLE;
+		final Verdict verdict = askGoogle(token, remoteIp);
+		if (verdict != Verdict.UNAVAILABLE)
+			pausedUntil = 0;
+		return verdict;
+	}
+
+	private static Verdict askGoogle(String token, String remoteIp) {
 		try {
 			final String body = "secret=" + enc(secretKey()) + "&response=" + enc(token)
 					+ (remoteIp != null ? "&remoteip=" + enc(remoteIp) : "");
@@ -112,35 +152,77 @@ public final class Recaptcha {
 				json = in == null ? "" : readAll(in);
 			}
 			if (status != 200) {
-				LOG.warning("reCAPTCHA siteverify returned HTTP " + status);
-				return false;
+				final long pause = pauseFor(status);
+				pause(pause, "reCAPTCHA siteverify returned HTTP " + status
+						+ (status == 429 ? " (monthly quota used up?)" : ""));
+				return Verdict.UNAVAILABLE;
 			}
-			return evaluate(json, minScore());
+			final Verdict verdict = evaluate(json, minScore());
+			if (verdict == Verdict.UNAVAILABLE)
+				pause(OUTAGE_PAUSE_MS, "reCAPTCHA siteverify gave no verdict");
+			return verdict;
 		} catch (IOException | RuntimeException e) {
-			LOG.log(Level.WARNING, "reCAPTCHA siteverify call failed", e);
-			return false;
+			LOG.log(Level.FINE, "reCAPTCHA siteverify call failed", e);
+			pause(OUTAGE_PAUSE_MS, "reCAPTCHA siteverify call failed: " + e);
+			return Verdict.UNAVAILABLE;
 		}
 	}
 
-	/** Decides from Google's siteverify JSON: success must be true and, for v3, score >= minScore. */
-	public static boolean evaluate(String json, double minScore) {
+	/** How long to stop asking Google after it answered with this non-200 HTTP status. */
+	static long pauseFor(int status) {
+		return status == 429 ? QUOTA_PAUSE_MS : OUTAGE_PAUSE_MS;
+	}
+
+	static void pause(long ms, String reason) {
+		pausedUntil = System.currentTimeMillis() + ms;
+		LOG.warning(reason + "; public POSTs are let through without a reCAPTCHA check for the next "
+				+ (ms / 1000) + " s");
+	}
+
+	/** Forgets a pause (tests). */
+	static void resetPause() {
+		pausedUntil = 0;
+	}
+
+	/**
+	 * Decides from Google's siteverify JSON: success must be true and, for v3, score >= minScore.
+	 * An answer that is not JSON, or that fails only with error codes not about the visitor's token
+	 * (e.g. a wrong secret key), is {@link Verdict#UNAVAILABLE}: it says nothing about the visitor.
+	 */
+	public static Verdict evaluate(String json, double minScore) {
 		final JsonObject obj;
 		try {
 			obj = JsonParser.parseString(json).getAsJsonObject();
 		} catch (RuntimeException e) {
 			LOG.warning("reCAPTCHA siteverify answer is not JSON");
-			return false;
+			return Verdict.UNAVAILABLE;
 		}
 		final JsonElement success = obj.get("success");
 		if (success == null || !success.getAsBoolean()) {
-			LOG.warning("reCAPTCHA rejected: " + obj.get("error-codes"));
-			return false;
+			final JsonElement codes = obj.get("error-codes");
+			if (hasOnlyServerSideErrors(codes)) {
+				LOG.warning("reCAPTCHA could not check the token: " + codes + " (check igrp.recaptcha.secret_key)");
+				return Verdict.UNAVAILABLE;
+			}
+			LOG.warning("reCAPTCHA rejected: " + codes);
+			return Verdict.FAILED;
 		}
 		final JsonElement score = obj.get("score");
 		if (score != null && score.getAsDouble() < minScore) {
 			LOG.warning("reCAPTCHA score " + score.getAsDouble() + " below " + minScore
 					+ " (host " + obj.get("hostname") + ", action " + obj.get("action") + ")");
+			return Verdict.FAILED;
+		}
+		return Verdict.PASSED;
+	}
+
+	/** True when there is at least one error code and none of them is about the visitor's token. */
+	private static boolean hasOnlyServerSideErrors(JsonElement codes) {
+		if (codes == null || !codes.isJsonArray() || codes.getAsJsonArray().size() == 0)
 			return false;
+		for (JsonElement code : codes.getAsJsonArray()) {
+			if (!code.isJsonPrimitive() || TOKEN_ERROR_CODES.contains(code.getAsString()))
+				return false;
 		}
 		return true;
 	}

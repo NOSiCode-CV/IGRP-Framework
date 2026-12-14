@@ -67,23 +67,24 @@ public final class PublicPostGuard {
 		}
 
 		boolean sessionVerified = isSessionVerified(request.getSession(false), now);
-		Boolean tokenValid = null;
+		Recaptcha.Verdict verdict = null;
 		final String token = firstNonBlank(request.getHeader(RECAPTCHA_TOKEN_HEADER), request.getParameter(Recaptcha.TOKEN_PARAM));
 		// a verified session needs no Google call, even if the browser sent an (old) token
 		if (recaptchaOn && !sessionVerified && token != null) {
-			tokenValid = Recaptcha.verify(token, request.getRemoteAddr());
-			if (tokenValid) {
+			verdict = Recaptcha.verify(token, request.getRemoteAddr());
+			if (verdict == Recaptcha.Verdict.PASSED) {
 				request.getSession(true).setAttribute(VERIFIED_UNTIL_ATTRIBUTE, now + VERIFIED_TTL_MS);
 				sessionVerified = true;
 			}
 		}
-		if (sessionVerified)
+		// no verdict from Google (quota used up, outage): treated as if reCAPTCHA were off, the session stays unverified
+		if (sessionVerified || verdict == Recaptcha.Verdict.UNAVAILABLE)
 			request.setAttribute(Recaptcha.VALID_ATTRIBUTE, Boolean.TRUE);
 
 		final int max = maxPostsPerMinute();
 		final boolean overLimit = enforce && max > 0 && rateOf(request.getSession(true)).countAndCheck(now, max);
 
-		final Result result = decide(enforce, recaptchaOn, pageTokenOk, tokenValid, sessionVerified, overLimit);
+		final Result result = decide(enforce, recaptchaOn, pageTokenOk, verdict, sessionVerified, overLimit);
 		if (result != Result.ALLOW)
 			LOG.warning("Public POST refused: " + result + " (" + route + ")");
 		return result;
@@ -91,16 +92,17 @@ public final class PublicPostGuard {
 
 	/**
 	 * The rules, without side effects.
-	 * @param tokenValid null when no reCAPTCHA token was checked
+	 * @param verdict null when no reCAPTCHA token was checked
 	 */
-	static Result decide(boolean enforce, boolean recaptchaOn, boolean pageTokenOk, Boolean tokenValid,
+	static Result decide(boolean enforce, boolean recaptchaOn, boolean pageTokenOk, Recaptcha.Verdict verdict,
 						 boolean sessionVerified, boolean overLimit) {
 		if (enforce && !pageTokenOk)
 			return Result.FORBIDDEN;
 		// a rejected token (bot, or an old token left in the form) asks the browser for a fresh one
-		if (Boolean.FALSE.equals(tokenValid))
+		if (verdict == Recaptcha.Verdict.FAILED)
 			return Result.RECAPTCHA_REQUIRED;
-		if (enforce && recaptchaOn && !sessionVerified)
+		// Google gave no verdict (quota used up, outage): do not block people for it; page value and limit still apply
+		if (enforce && recaptchaOn && !sessionVerified && verdict != Recaptcha.Verdict.UNAVAILABLE)
 			return Result.RECAPTCHA_REQUIRED;
 		if (overLimit)
 			return Result.TOO_MANY_REQUESTS;

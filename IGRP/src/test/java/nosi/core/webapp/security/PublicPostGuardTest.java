@@ -1,6 +1,7 @@
 package nosi.core.webapp.security;
 
 import nosi.core.webapp.security.PublicPostGuard.Result;
+import nosi.core.webapp.security.Recaptcha.Verdict;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -42,16 +43,16 @@ class PublicPostGuardTest {
 	@Test
 	void withoutEnforceOnlyARejectedTokenIsRefused() {
 		assertEquals(Result.ALLOW, PublicPostGuard.decide(false, true, false, null, false, false));
-		assertEquals(Result.ALLOW, PublicPostGuard.decide(false, true, true, true, true, false));
-		assertEquals(Result.RECAPTCHA_REQUIRED, PublicPostGuard.decide(false, true, true, false, false, false));
+		assertEquals(Result.ALLOW, PublicPostGuard.decide(false, true, true, Verdict.PASSED, true, false));
+		assertEquals(Result.RECAPTCHA_REQUIRED, PublicPostGuard.decide(false, true, true, Verdict.FAILED, false, false));
 	}
 
 	@Test
 	void enforceNeedsPageTokenAndVerifiedSession() {
-		assertEquals(Result.FORBIDDEN, PublicPostGuard.decide(true, true, false, true, true, false));
+		assertEquals(Result.FORBIDDEN, PublicPostGuard.decide(true, true, false, Verdict.PASSED, true, false));
 		assertEquals(Result.RECAPTCHA_REQUIRED, PublicPostGuard.decide(true, true, true, null, false, false));
 		assertEquals(Result.ALLOW, PublicPostGuard.decide(true, true, true, null, true, false));
-		assertEquals(Result.ALLOW, PublicPostGuard.decide(true, true, true, true, true, false));
+		assertEquals(Result.ALLOW, PublicPostGuard.decide(true, true, true, Verdict.PASSED, true, false));
 	}
 
 	@Test
@@ -73,6 +74,16 @@ class PublicPostGuardTest {
 			assertFalse(window.countAndCheck(NOW + i, 3));
 		assertTrue(window.countAndCheck(NOW + 10, 3));
 		assertFalse(window.countAndCheck(NOW + 60_000, 3), "a new minute starts a new count");
+	}
+
+	@Test
+	void googleWithoutVerdictDoesNotBlockPeople() {
+		// quota used up or Google down: allowed even with enforce, like reCAPTCHA off
+		assertEquals(Result.ALLOW, PublicPostGuard.decide(true, true, true, Verdict.UNAVAILABLE, false, false));
+		assertEquals(Result.ALLOW, PublicPostGuard.decide(false, true, true, Verdict.UNAVAILABLE, false, false));
+		// the page value and the POST limit still apply
+		assertEquals(Result.FORBIDDEN, PublicPostGuard.decide(true, true, false, Verdict.UNAVAILABLE, false, false));
+		assertEquals(Result.TOO_MANY_REQUESTS, PublicPostGuard.decide(true, true, true, Verdict.UNAVAILABLE, false, true));
 	}
 
 	@Test
