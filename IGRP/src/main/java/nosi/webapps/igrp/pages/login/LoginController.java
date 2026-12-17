@@ -648,6 +648,14 @@ public class LoginController extends Controller {
 							Core.setMessageWarning("Este utilizador " + user.getName() + " encontra-se desativado.");
 							return redirectToUrl(createUrlForOAuth2OpenIdRequest());
 						}
+						// User exists but is not invited to any application: stop here.
+						// Falling through would send the browser back to the identity server,
+						// which answers at once with a new code (redirect loop).
+						if (new Profile().getByUser(user.getId()) == null) {
+							Core.setMessageWarning("Utilizador com o e-mail: " + email
+									+ ", não está convidado para nenhuma aplicação. Contacte o administrador.");
+							return redirectToUrl(createUrlForOAuth2OpenIdRequest());
+						}
 						this.afterLogin(user);
 						if (createSessionLdapAuthentication(user)) {
 							try {
@@ -656,14 +664,16 @@ public class LoginController extends Controller {
 								user.setOidcState(session_state);
 								user.setIsAuthenticated(1);
 								user.setRefreshToken(refresh_token);
-								
+
 								user.update();
 
 								return redirectToTargetApplication();
 							} catch (Exception e) {
-								log.error("User update error");
+								log.error("User update error", e);
+								Core.setMessageError("Ocorreu um erro ao concluir o login.");
 							}
 						}
+						return redirectToUrl(createUrlForOAuth2OpenIdRequest());
 
 					} else {
 						log.warn("OAuth2 login access check: email={}, userFound=false, hasApplicationAccess=false",
@@ -707,6 +717,8 @@ public class LoginController extends Controller {
 								Core.setMessageError("Ocorreu um erro no auto-invite.");
 								return redirectToUrl(createUrlForOAuth2OpenIdRequest());
 							}
+							Core.setMessageError("Ocorreu um erro no auto-invite.");
+							return redirectToUrl(createUrlForOAuth2OpenIdRequest());
 						} else {
 							Core.setMessageWarning("Utilizador com o e-mail: " + email + ", não está convidado.");
 							return redirectToUrl(createUrlForOAuth2OpenIdRequest());
@@ -786,6 +798,13 @@ public class LoginController extends Controller {
 		String url = settings.getProperty(ConfigCommonMainConstants.IDS_OAUTH2_OPENID_ENDPOINT_AUTHORIZE.value());
 		if (r != null && r.equalsIgnoreCase(ConfigCommonMainConstants.IGRP_AUTHENTICATION_TYPE_OAUTH2_OPENID.value())
 				&& url != null && !url.isEmpty()) {
+			// A request that already carries an authorization code must never go back to the
+			// identity server: with a live SSO session it answers with a new code at once.
+			String authCode = Core.getParam("code");
+			if (authCode != null && !authCode.trim().isEmpty()) {
+				log.warn("OAuth2 login: callback with a code was not completed; not redirecting to the identity server again");
+				return redirectToUrl(createUrlForOAuth2OpenIdRequest());
+			}
 			String redirect_uri = settings
 					.getProperty(ConfigCommonMainConstants.IDS_OAUTH2_OPENID_ENDPOINT_REDIRECT_URI.value());
 			String warName = Core.getDeployedWarName();
@@ -815,6 +834,11 @@ public class LoginController extends Controller {
 
 	private String createUrlForOAuth2OpenIdRequest() {
 		String aux = Igrp.getInstance().getRequest().getRequestURL().toString();
+		// Behind a proxy the request URL is http: keep the client's scheme to avoid an extra redirect.
+		String proto = Igrp.getInstance().getRequest().getHeader("X-Forwarded-Proto");
+		int index = aux.indexOf("://");
+		if (proto != null && !proto.trim().isEmpty() && index != -1)
+			aux = proto.trim() + aux.substring(index);
 		aux += "?r=igrp/Oauth2openidwso2/index&target=_blank&isPublic=1&lang=pt_PT";
 		return aux;
 	}
