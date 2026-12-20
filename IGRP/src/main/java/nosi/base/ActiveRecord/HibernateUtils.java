@@ -178,11 +178,25 @@ public class HibernateUtils {
     * An error in one factory is logged and does not stop the cleanup of the others.
     */
    public static void closeCurrentSessions() {
-      SESSION_FACTORY.forEach(HibernateUtils::closeCurrentSession);
-      closeCurrentSession("igrp", SESSION_FACTORY_IGRP);
+      closeCurrentSessions(null);
    }
 
-   private static void closeCurrentSession(String name, SessionFactory sessionFactory) {
+   /**
+    * Same as {@link #closeCurrentSessions()}; when changes are rolled back, the warning names
+    * the request that left them.
+    *
+    * @param route app/page/action of the request, e.g. "igrp/home/index"; null if unknown
+    */
+   public static void closeCurrentSessions(String route) {
+      try {
+         SESSION_FACTORY.forEach((name, factory) -> closeCurrentSession(name, factory, route));
+         closeCurrentSession("igrp", SESSION_FACTORY_IGRP, route);
+      } finally {
+         PendingWorkTracker.clear();
+      }
+   }
+
+   private static void closeCurrentSession(String name, SessionFactory sessionFactory, String route) {
       if (sessionFactory == null)
          return;
       try {
@@ -192,8 +206,11 @@ public class HibernateUtils {
             return;
          try {
             final Transaction transaction = session.getTransaction();
-            if (transaction != null && transaction.getStatus().canRollback())
+            if (transaction != null && transaction.getStatus().canRollback()) {
+               if (PendingWorkTracker.hasPendingWork(session))
+                  warnRollback(name, route);
                transaction.rollback();
+            }
          } finally {
             // The rollback already closes sessions created by ThreadLocalSessionContext.
             if (session.isOpen())
@@ -202,6 +219,15 @@ public class HibernateUtils {
       } catch (Exception e) {
          LOG.error("Could not close the current session of SessionFactory '{}'", name, e);
       }
+   }
+
+   private static void warnRollback(String name, String route) {
+      if (route == null)
+         LOG.warn("Rolling back changes not committed by the end of the request (SessionFactory '{}'). "
+                 + "They are not saved: commit them in the action that makes them.", name);
+      else
+         LOG.warn("Rolling back changes not committed by the end of the request {} (SessionFactory '{}'). "
+                 + "They are not saved: commit them in the action that makes them.", route, name);
    }
 
    public static void closeAllConnection() {
@@ -225,7 +251,9 @@ public class HibernateUtils {
          else
             serviceRegistry = getServiceRegistryBuilder(cfgName).build();
 
-         return new Configuration().buildSessionFactory(serviceRegistry);
+         final SessionFactory sessionFactory = new Configuration().buildSessionFactory(serviceRegistry);
+         PendingWorkTracker.register(sessionFactory);
+         return sessionFactory;
 
       } catch (Exception ex) {
          LOG.error("SessionFactory creation failed for '{}'.", cfgName, ex);

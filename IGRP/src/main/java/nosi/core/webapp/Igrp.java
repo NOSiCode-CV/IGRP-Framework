@@ -186,6 +186,13 @@ public final class Igrp{
 	public void setCurrentActionName(String currentActionName) {
 		this.currentActionName = currentActionName;
 	}
+
+	/** app/page/action that ran in this request, e.g. "igrp/home/index"; null before a page is set. */
+	public String getCurrentRoute() {
+		if (currentAppName == null || currentAppName.isEmpty() || currentPageName == null || currentPageName.isEmpty())
+			return null;
+		return currentAppName + "/" + currentPageName + "/" + getCurrentActionName();
+	}
 	
 	public User getUser(){
 		return this.user;

@@ -12,13 +12,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.zaxxer.hikari.HikariDataSource;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.context.internal.ThreadLocalSessionContext;
@@ -41,11 +49,22 @@ class HibernateUtilsCloseCurrentSessionsTest {
 
     private SessionFactory igrp;
     private SessionFactory app;
+    private final List<String> warnings = new CopyOnWriteArrayList<>();
+    private AbstractAppender appender;
 
     @BeforeEach
     void openFactories() {
         igrp = HibernateUtils.getSessionFactory(ConfigApp.getInstance().getBaseConnection(), null);
         app = HibernateUtils.getSessionFactory("session-leak-app", null);
+        appender = new AbstractAppender("rollback-warnings", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel() == Level.WARN)
+                    warnings.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        hibernateUtilsLogger().addAppender(appender);
     }
 
     @AfterEach
@@ -59,6 +78,8 @@ class HibernateUtilsCloseCurrentSessionsTest {
                 session.close();
         }
         Igrp.remove();
+        hibernateUtilsLogger().removeAppender(appender);
+        appender.stop();
     }
 
     @Test
@@ -114,7 +135,7 @@ class HibernateUtilsCloseCurrentSessionsTest {
         assertEquals(1, activeConnections(igrp));
         assertEquals(1, activeConnections(app));
 
-        assertDoesNotThrow(HibernateUtils::closeCurrentSessions);
+        assertDoesNotThrow(() -> HibernateUtils.closeCurrentSessions());
 
         assertEquals(1, closeCalls.get());
         assertNull(ThreadLocalSessionContext.unbind(failing));
@@ -177,6 +198,90 @@ class HibernateUtilsCloseCurrentSessionsTest {
         assertNull(Igrp.getInstance());
         assertTrue(cache.get().isEmpty());
         assertEquals(0, activeConnections(igrp));
+    }
+
+    @Test
+    void warnsWithTheRouteWhenChangesAlreadySentAreRolledBack() {
+        new SessionLeakRecord(10).keepConnection().insert();
+        Session session = igrp.getCurrentSession();
+        session.flush(); // as with IDENTITY keys: the insert has run, the session is no longer dirty
+        assertFalse(session.isDirty());
+
+        HibernateUtils.closeCurrentSessions("dgtr/CARTA_nova_pessoa/index");
+
+        assertEquals(1, warnings.size(), warnings::toString);
+        assertTrue(warnings.get(0).contains("request dgtr/CARTA_nova_pessoa/index (SessionFactory 'igrp')"), warnings::toString);
+        assertEquals(0, committedRecords(igrp));
+        assertEquals(0, activeConnections(igrp));
+    }
+
+    @Test
+    void warnsWithoutARouteForChangesNotSentYet() {
+        new SessionLeakRecord(11).keepConnection().insert();
+        assertTrue(igrp.getCurrentSession().isDirty());
+
+        HibernateUtils.closeCurrentSessions();
+
+        assertEquals(1, warnings.size(), warnings::toString);
+        assertTrue(warnings.get(0).contains("end of the request (SessionFactory 'igrp')"), warnings::toString);
+        assertEquals(0, committedRecords(igrp));
+        assertEquals(0, activeConnections(igrp));
+    }
+
+    @Test
+    void doesNotWarnForASessionThatOnlyRead() {
+        SessionLeakRecord query = new SessionLeakRecord();
+        query.find().keepConnection().all();
+        assertFalse(query.hasError(), () -> String.valueOf(query.getError()));
+        assertTrue(igrp.getCurrentSession().getTransaction().isActive());
+
+        HibernateUtils.closeCurrentSessions("igrp/home/index");
+
+        assertTrue(warnings.isEmpty(), warnings::toString);
+        assertEquals(0, activeConnections(igrp));
+    }
+
+    @Test
+    void doesNotWarnForChangesCommittedEarlierInTheRequest() {
+        try {
+            new SessionLeakRecord(12).keepConnection().insert();
+            igrp.getCurrentSession().flush();
+            igrp.getCurrentSession().getTransaction().commit();
+            new SessionLeakRecord().find().keepConnection().all();
+            assertTrue(igrp.getCurrentSession().getTransaction().isActive());
+
+            HibernateUtils.closeCurrentSessions("igrp/home/index");
+
+            assertTrue(warnings.isEmpty(), warnings::toString);
+            assertEquals(1, committedRecords(igrp));
+            assertEquals(0, activeConnections(igrp));
+        } finally {
+            try (Session session = igrp.openSession()) {
+                session.beginTransaction();
+                session.createNativeQuery("delete from session_leak_record").executeUpdate();
+                session.getTransaction().commit();
+            }
+        }
+    }
+
+    @Test
+    void filterWarnsWithThePageThatLeftTheChanges() throws Exception {
+        new ThreadLocalFilter().doFilter(null, null, (req, res) -> {
+            Igrp igrpApp = Igrp.getInstance();
+            igrpApp.setCurrentAppName("dgtr");
+            igrpApp.setCurrentPageName("CARTA_nova_pessoa");
+            igrpApp.setCurrentActionName("index");
+            new SessionLeakRecord(13).keepConnection().insert();
+        });
+
+        assertEquals(1, warnings.size(), warnings::toString);
+        assertTrue(warnings.get(0).contains("request dgtr/CARTA_nova_pessoa/index"), warnings::toString);
+        assertEquals(0, committedRecords(igrp));
+        assertEquals(0, activeConnections(igrp));
+    }
+
+    private static Logger hibernateUtilsLogger() {
+        return (Logger) LogManager.getLogger(HibernateUtils.class);
     }
 
     private static long count(Session session) {

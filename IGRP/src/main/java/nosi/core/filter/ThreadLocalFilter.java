@@ -42,9 +42,19 @@ public class ThreadLocalFilter implements Filter {
 	/** Never throws, so it cannot hide an exception thrown by the request itself. */
 	private static void closeCurrentSessions() {
 		try {
-			HibernateUtils.closeCurrentSessions();
+			HibernateUtils.closeCurrentSessions(currentRoute());
 		} catch (Exception | LinkageError e) { // LinkageError: HibernateUtils could not be initialized
 			LOG.error("Could not close the Hibernate sessions of the request", e);
+		}
+	}
+
+	/** app/page/action that ran in this request, or null if unknown. Never throws. */
+	private static String currentRoute() {
+		try {
+			final Igrp igrp = Igrp.getInstance();
+			return igrp == null ? null : igrp.getCurrentRoute();
+		} catch (RuntimeException e) {
+			return null;
 		}
 	}
 
