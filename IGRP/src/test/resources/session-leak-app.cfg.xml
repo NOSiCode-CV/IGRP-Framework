@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE hibernate-configuration PUBLIC "-//Hibernate/Hibernate Configuration DTD 3.0//EN" "http://www.hibernate.org/dtd/hibernate-configuration-3.0.dtd">
+<!-- Tests only: a second, application-level connection. -->
+<hibernate-configuration>
+	<session-factory>
+		<property name="hibernate.hbm2ddl.auto">create</property>
+		<property name="hibernate.generate_statistics">true</property>
+		<property name="hibernate.connection.isolation">2</property>
+		<property name="hibernate.connection.autocommit">false</property>
+		<property name="hibernate.current_session_context_class">org.hibernate.context.internal.ThreadLocalSessionContext</property>
+		<property name="hibernate.connection.provider_class">org.hibernate.hikaricp.internal.HikariCPConnectionProvider</property>
+		<property name="hibernate.hikari.connectionTimeout">1000</property>
+		<property name="hibernate.hikari.minimumIdle">1</property>
+		<property name="hibernate.hikari.maximumPoolSize">2</property>
+
+		<mapping class="nosi.base.ActiveRecord.SessionLeakRecord" />
+	</session-factory>
+</hibernate-configuration>
