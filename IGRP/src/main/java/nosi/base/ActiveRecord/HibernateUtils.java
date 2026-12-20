@@ -10,8 +10,10 @@ import org.apache.logging.log4j.Logger;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.Transaction;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.hibernate.cfg.Configuration;
+import org.hibernate.context.internal.ThreadLocalSessionContext;
 import org.hibernate.service.ServiceRegistry;
 
 import java.io.IOException;
@@ -121,6 +123,40 @@ public class HibernateUtils {
          } catch (SQLException e) {
             e.printStackTrace();
          }
+      }
+   }
+
+   /**
+    * Closes the sessions that getCurrentSession() left bound to the current thread
+    * (e.g. after keepConnection()), so that their JDBC connections go back to the pool.
+    * Work not committed by then is rolled back. Call it at the end of each request, or
+    * of any other unit of work that runs on a pooled thread.
+    * An error in one factory is logged and does not stop the cleanup of the others.
+    */
+   public static void closeCurrentSessions() {
+      SESSION_FACTORY.forEach(HibernateUtils::closeCurrentSession);
+      closeCurrentSession("igrp", SESSION_FACTORY_IGRP);
+   }
+
+   private static void closeCurrentSession(String name, SessionFactory sessionFactory) {
+      if (sessionFactory == null)
+         return;
+      try {
+         // unbind() only returns a session that already exists; getCurrentSession() would open one.
+         final Session session = ThreadLocalSessionContext.unbind(sessionFactory);
+         if (session == null || !session.isOpen())
+            return;
+         try {
+            final Transaction transaction = session.getTransaction();
+            if (transaction != null && transaction.getStatus().canRollback())
+               transaction.rollback();
+         } finally {
+            // The rollback already closes sessions created by ThreadLocalSessionContext.
+            if (session.isOpen())
+               session.close();
+         }
+      } catch (Exception e) {
+         LOG.error("Could not close the current session of SessionFactory '{}'", name, e);
       }
    }
 
